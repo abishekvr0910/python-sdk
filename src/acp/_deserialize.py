@@ -17,6 +17,27 @@ from pydantic import BaseModel, ValidationError, ValidationInfo
 from pydantic_core import PydanticUseDefault
 
 _DEFAULTED_FIELDS = ContextVar[set[str] | None]("_acp_defaulted_fields", default=None)
+_LENIENT_DESERIALIZATION = ContextVar[bool]("_acp_lenient_deserialization", default=True)
+
+
+@contextmanager
+def lenient_deserialization(enabled: bool) -> Iterator[None]:
+    """Enable or disable lenient error salvaging for schema validation in this context."""
+    token = _LENIENT_DESERIALIZATION.set(enabled)
+    try:
+        yield
+    finally:
+        _LENIENT_DESERIALIZATION.reset(token)
+
+
+def _should_salvage(value: Any) -> bool:
+    """Whether a validation failure on ``value`` may be salvaged by lenient deserialization."""
+    if not _LENIENT_DESERIALIZATION.get():
+        return False
+    return not (
+        isinstance(value, BaseModel)
+        or (isinstance(value, list | tuple) and any(isinstance(item, BaseModel) for item in value))
+    )
 
 
 @contextmanager
@@ -45,9 +66,7 @@ def use_default_on_error(value: Any, handler: Callable[[Any], Any], info: Valida
     try:
         return handler(value)
     except ValidationError:
-        if isinstance(value, BaseModel) or (
-            isinstance(value, list | tuple) and any(isinstance(item, BaseModel) for item in value)
-        ):
+        if not _should_salvage(value):
             raise
         if (
             info is not None
@@ -63,18 +82,6 @@ def empty_list_on_null(value: Any, _info: Any = None) -> Any:
     return [] if value is None else value
 
 
-def salvage_on_error(value: Any, handler: Callable[[Any], Any], fallback: Callable[[], Any]) -> Any:
-    """Return ``fallback()`` when ``value`` fails validation, otherwise the validated value.
-
-    Restores ``x-deserialize-default-on-error``: a malformed non-critical field is replaced
-    with its default rather than failing the whole payload.
-    """
-    try:
-        return handler(value)
-    except ValidationError:
-        return fallback()
-
-
 def skip_invalid_items(value: Any, handler: Callable[[Any], Any], _info: Any = None) -> Any:
     """Drop array items that fail validation instead of failing the whole array.
 
@@ -86,7 +93,7 @@ def skip_invalid_items(value: Any, handler: Callable[[Any], Any], _info: Any = N
     ``McpServerHttp`` where the tagged ``HttpMcpServer`` is expected) and is raised instead of
     being dropped silently.
     """
-    if not isinstance(value, list):
+    if not _LENIENT_DESERIALIZATION.get() or not isinstance(value, list):
         return handler(value)
     salvaged: list[Any] = []
     for item in value:

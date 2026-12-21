@@ -1,7 +1,7 @@
 """Public v1 schema contracts for lenient deserialization."""
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from acp.schema import (
     HttpHeader,
@@ -10,6 +10,7 @@ from acp.schema import (
     NewSessionRequest,
     TextContentBlock,
     ToolCallLocation,
+    ToolCallProgress,
     ToolCallUpdate,
     WriteTextFileRequest,
 )
@@ -71,3 +72,38 @@ def test_new_session_request_rejects_untagged_mcp_server_instance() -> None:
             "cwd": "/w",
             "mcpServers": [{"name": "m", "url": "u", "headers": []}, {"bogus": 1}],
         })
+
+
+def test_constructor_rejects_invalid_default_on_error_fields() -> None:
+    with pytest.raises(ValidationError):
+        ToolCallProgress(tool_call_id="t", status="running")  # type: ignore[arg-type]
+
+    with pytest.raises(ValidationError):
+        ToolCallUpdate(tool_call_id="t", kind="bogus")  # type: ignore[arg-type]
+
+    with pytest.raises(ValidationError):
+        ToolCallLocation(path="/p", line="nan")  # type: ignore[arg-type]
+
+    with pytest.raises(ValidationError):
+        WriteTextFileRequest(session_id="s", path="/p", content="x", field_meta="not-a-dict")  # type: ignore[arg-type]
+
+    with pytest.raises(ValidationError):
+        ToolCallUpdate(tool_call_id="t", locations=[{"path": "/p", "line": "nan"}])  # type: ignore[list-item]
+
+
+def test_constructor_rejects_invalid_list_items() -> None:
+    with pytest.raises(ValidationError):
+        ToolCallUpdate(tool_call_id="t", content=[{"bogus": 1}])  # type: ignore[list-item]
+
+
+def test_deserialization_entry_points_stay_lenient() -> None:
+    from_dict = ToolCallUpdate.model_validate({"toolCallId": "t", "status": "running", "kind": "bogus"})
+    assert from_dict.status is None
+    assert from_dict.kind is None
+
+    from_json = ToolCallUpdate.model_validate_json('{"toolCallId":"t","status":"running","kind":"bogus"}')
+    assert from_json.status is None
+    assert from_json.kind is None
+
+    from_adapter = TypeAdapter(ToolCallUpdate).validate_python({"toolCallId": "t", "status": "running"})
+    assert from_adapter.status is None

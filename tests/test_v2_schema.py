@@ -322,3 +322,14 @@ def test_select_group_retains_valid_options() -> None:
     option = {"value": "fast", "name": "Fast"}
     group = schema.SessionConfigSelectGroup.model_validate({"groupId": "g", "name": "Group", "options": [{}, option]})
     assert group.options == [schema.SessionConfigSelectOption.model_validate(option)]
+
+
+def test_constructor_rejects_invalid_default_on_error_fields() -> None:
+    with pytest.raises(ValidationError):
+        schema.ToolCallLocation(path="/p", line=0)
+
+    with pytest.raises(ValidationError):
+        IdleSessionStateUpdate(stop_reason=[])  # type: ignore[arg-type]
+
+    salvaged_location = schema.ToolCallLocation.model_validate({"path": "/p", "line": 0})
+    assert salvaged_location.line is None

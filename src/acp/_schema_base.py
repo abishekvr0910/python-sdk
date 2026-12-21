@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, ClassVar, Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, get_args, get_origin
 
 import pydantic
 from pydantic import (
@@ -14,12 +14,31 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_snake
 
-from ._deserialize import use_default_on_error
+from ._deserialize import lenient_deserialization, use_default_on_error
+
+if TYPE_CHECKING:
+    from pydantic._internal._model_construction import ModelMetaclass as _PydanticModelMeta
+else:
+    _PydanticModelMeta = type(pydantic.BaseModel)
+
+
+class _DirectCallMeta(_PydanticModelMeta):
+    """Disable lenient error salvaging for direct ``Model(...)`` calls.
+
+    Overriding ``__init__`` would also intercept ``model_validate*`` and
+    ``TypeAdapter.validate_python`` in Pydantic v2; intercepting ``__call__``
+    keeps deserialization entry points lenient.
+    """
+
+    def __call__(cls, *args: Any, **kwargs: Any) -> Any:
+        with lenient_deserialization(False):
+            return super().__call__(*args, **kwargs)
+
 
 ElicitationContent = dict[str, str | int | float | bool | list[str]]
 
 
-class BaseModel(pydantic.BaseModel):
+class BaseModel(pydantic.BaseModel, metaclass=_DirectCallMeta):
     """Runtime behavior shared by generated ACP schema models."""
 
     _preserved_null_fields: ClassVar[dict[str, str]] = {"McpResultResponse": "result", "McpError": "data"}
