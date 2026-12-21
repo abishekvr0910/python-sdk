@@ -6,12 +6,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, get_args, get
 
 import pydantic
 from pydantic import (
-    ModelWrapValidatorHandler,
     ValidationInfo,
     model_validator,
 )
 
-from acp._deserialize import track_defaulted_fields
 from acp._schema_base import BaseModel as _BaseModel
 
 if TYPE_CHECKING:
@@ -104,14 +102,6 @@ class BaseModel(_BaseModel):
         ),
         "OtherMultiSelectItems": ("type", frozenset({"string"})),
     }
-
-    @model_validator(mode="wrap")
-    @classmethod
-    def _discard_defaulted_fields(cls, value: Any, handler: ModelWrapValidatorHandler[Any]) -> Any:
-        with track_defaulted_fields() as discarded:
-            model = handler(value)
-        model.model_fields_set.difference_update(discarded)
-        return model
 
     @model_validator(mode="before")
     @classmethod
