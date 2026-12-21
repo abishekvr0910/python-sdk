@@ -1,5 +1,5 @@
 # Generated from schema/v2/schema.json. Do not edit by hand.
-# Schema ref: refs/tags/schema-v2.0.0-beta.4
+# Schema ref: refs/tags/schema-v2.0.0-beta.8
 
 from __future__ import annotations
 
@@ -866,6 +866,17 @@ class ProvidersCapabilities(BaseModel):
     """
 
 
+class QuotaCapabilities(BaseModel):
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+
 class EnvVariable(BaseModel):
     name: str
     """
@@ -1031,13 +1042,13 @@ class LogoutAuthResponse(BaseModel):
 class AuthAccount(BaseModel):
     label: str
     """
-    Human-readable name for the account, suitable for display on its own as plain text,
-    for example `Claude Max`, `OpenAI API key`, or `Vertex AI`.
+    Human-readable name for the account, in plain text, for example `Claude Max`,
+    `OpenAI API key`, or `Vertex AI`. Clients can show it on its own.
     """
     description: Optional[str] = None
     """
-    Short plain-text description shown with the label, such as the credential source
-    `API key helper`. Agents MUST NOT put credentials in this field.
+    Short description shown with the label, in plain text, such as the credential
+    source `API key helper`. Agents MUST NOT put credentials in this field.
 
     Optional. Omitted and `null` are equivalent and mean no description is reported.
     """
@@ -1045,9 +1056,9 @@ class AuthAccount(BaseModel):
     """
     Whether the Agent currently uses this account by default.
 
-    Several accounts MAY be active, for example one per provider.
+    Several accounts can be active, for example one per provider.
 
-    Optional. Omitted and `null` are equivalent and mean the Agent does not indicate whether this account is in effect.
+    Optional. Omitted and `null` are equivalent and mean the Agent does not say whether it uses this account.
     """
     name: Optional[str] = None
     """
@@ -1281,6 +1292,17 @@ class DeleteSessionResponse(BaseModel):
     """
 
 
+class RewindSessionResponse(BaseModel):
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+
 class ArchiveSessionResponse(BaseModel):
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -1410,36 +1432,25 @@ class SessionNotFoundErrorData(BaseModel):
     """
 
 
-class Usage(BaseModel):
-    total_tokens: Annotated[int, Field(alias="totalTokens", ge=0)]
+class QuotaExceededErrorData(BaseModel):
+    pool_id: Annotated[Optional[str], Field(alias="poolId")] = None
     """
-    Sum of all token types for the completed work.
-    """
-    input_tokens: Annotated[int, Field(alias="inputTokens", ge=0)]
-    """
-    Input tokens for the completed work.
-    """
-    output_tokens: Annotated[int, Field(alias="outputTokens", ge=0)]
-    """
-    Output tokens for the completed work.
-    """
-    thought_tokens: Annotated[Optional[int], Field(alias="thoughtTokens", ge=0)] = None
-    """
-    Thought/reasoning tokens for the completed work.
+    The pool whose limit was reached. Matches a `poolId` in the snapshot.
 
-    Omitted and `null` are equivalent and mean the count is not reported.
+    Optional. Omitted and `null` are equivalent and mean the pool is not reported.
     """
-    cached_read_tokens: Annotated[Optional[int], Field(alias="cachedReadTokens", ge=0)] = None
+    meter_id: Annotated[Optional[str], Field(alias="meterId")] = None
     """
-    Cache read tokens for the completed work.
+    The meter whose limit was reached. Matches a `meterId` in that pool.
 
-    Omitted and `null` are equivalent and mean the count is not reported.
+    Optional. Omitted and `null` are equivalent and mean the meter is not reported.
     """
-    cached_write_tokens: Annotated[Optional[int], Field(alias="cachedWriteTokens", ge=0)] = None
+    resets_at: Annotated[Optional[AwareDatetime], Field(alias="resetsAt")] = None
     """
-    Cache write tokens for the completed work.
+    RFC 3339 timestamp of when the limit resets. It repeats the `resetsAt` of the meter,
+    so Clients can use the error without the snapshot.
 
-    Omitted and `null` are equivalent and mean the count is not reported.
+    Optional. Omitted and `null` are equivalent and mean no reset time is reported.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -1450,7 +1461,7 @@ class Usage(BaseModel):
     See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
     """
 
-    @field_validator("cached_read_tokens", "cached_write_tokens", "thought_tokens", mode="wrap")
+    @field_validator("meter_id", "pool_id", "resets_at", mode="wrap")
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
@@ -1459,9 +1470,9 @@ class Usage(BaseModel):
 class SetSessionTitleResponse(BaseModel):
     title: str
     """
-    The plain-text title the Agent stored.
+    The title the Agent stored, in plain text.
 
-    This differs from the requested title if the Agent normalized it. Clients SHOULD
+    It differs from the requested title if the Agent normalized it. Clients SHOULD
     display this value rather than the one they sent.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
@@ -1731,34 +1742,58 @@ class Cost(BaseModel):
     """
 
 
-class UsageUpdateBase(BaseModel):
-    used: Annotated[int, Field(ge=0)]
+class Usage(BaseModel):
+    total_tokens: Annotated[int, Field(alias="totalTokens", ge=0)]
     """
-    Tokens currently in context.
-    """
-    size: Annotated[int, Field(ge=0)]
-    """
-    Total context window size in tokens.
-    """
-    cost: Optional[Cost] = None
-    """
-    Cumulative session cost.
+    All tokens processed: input plus output.
 
-    Omitted leaves the last reported cost unchanged. `null` clears it. A value replaces it.
+    Required and non-null. An Agent that sends both `inputTokens` and `outputTokens`
+    MUST send a `totalTokens` equal to their sum.
+    """
+    input_tokens: Annotated[Optional[int], Field(alias="inputTokens", ge=0)] = None
+    """
+    All input tokens, including cached input. Part of `totalTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    Agents SHOULD send it when they know it.
+    """
+    output_tokens: Annotated[Optional[int], Field(alias="outputTokens", ge=0)] = None
+    """
+    All generated tokens, including reasoning. Part of `totalTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    Agents SHOULD send it when they know it.
+    """
+    thought_tokens: Annotated[Optional[int], Field(alias="thoughtTokens", ge=0)] = None
+    """
+    Output tokens spent on thoughts or reasoning. Part of `outputTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    """
+    cached_read_tokens: Annotated[Optional[int], Field(alias="cachedReadTokens", ge=0)] = None
+    """
+    Input tokens read from the prompt cache. Part of `inputTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    """
+    cached_write_tokens: Annotated[Optional[int], Field(alias="cachedWriteTokens", ge=0)] = None
+    """
+    Input tokens written to the prompt cache. Part of `inputTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
     The _meta property is reserved by ACP to allow Clients and Agents to attach additional
-    metadata to their interactions. Omitted leaves the stored metadata unchanged. `null`
-    clears it. An object patches the stored metadata by top-level key: keys it omits are
-    unchanged, a key set to `null` is removed, and any other value replaces that key's
-    stored value without merging nested objects. Beyond this patch rule, implementations
-    MUST NOT assign meaning to keys they do not recognize.
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
 
-    See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
     """
 
-    @field_validator("cost", mode="wrap")
+    @field_validator(
+        "cached_read_tokens", "cached_write_tokens", "input_tokens", "output_tokens", "thought_tokens", mode="wrap"
+    )
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
@@ -1806,6 +1841,17 @@ class ReplayComplete(BaseModel):
 
 
 class CursorForkCapabilities(BaseModel):
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+
+class CursorRewindCapabilities(BaseModel):
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
     The _meta property is reserved by ACP to allow Clients and Agents to attach additional
@@ -1887,6 +1933,56 @@ class CursorCompactionAnchor(BaseModel):
     """
 
 
+class SessionRewound(BaseModel):
+    cursor_id: Annotated[str, Field(alias="cursorId")]
+    """
+    The ID of the cursor at the rewind point.
+
+    If the Agent initiated the rewind, the cursor does not need to
+    advertise `capabilities.rewind`.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+
+class TokenUsage(BaseModel):
+    usage: Usage
+    """
+    The token counts that this update reports.
+    """
+    model: Optional[str] = None
+    """
+    The model that processed these tokens. An update that has a `model` covers calls
+    to that model only.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting the
+    model. Agents SHOULD send it when they know which model processed the tokens.
+
+    Agents SHOULD send the identifier used for the call, such as the provider's model
+    ID. A display name or an alias is not that identifier. Clients use `model` as a
+    label and do not parse it.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+    @field_validator("model", mode="wrap")
+    @classmethod
+    def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return use_default_on_error(v, handler, info)
+
+
 class SessionCancelCapabilities(BaseModel):
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -1916,18 +2012,18 @@ class CompleteElicitationNotification(BaseModel):
 class AuthStatusUpdateNotification(BaseModel):
     state: Union[Literal["authenticated"], Literal["unauthenticated"], Literal["not_required"], Literal["unknown"], str]
     """
-    Whether the Agent can start sessions without the user signing in first.
+    Whether the Agent can start a session without the user signing in first.
 
-    Clients use this field to decide whether sign-in is needed. Clients MUST treat
-    values they do not recognize as `unknown`.
+    Clients use this field to decide whether to offer sign-in. Clients MUST treat
+    a value they do not recognize as `unknown`.
     """
     accounts: Optional[List[AuthAccount]] = None
     """
-    The accounts the Agent has configured, for display.
+    The accounts and credentials the Agent has configured, for display only.
 
     Optional. Omitted and empty are equivalent and mean no accounts are reported.
-    Agents that hold credentials for several providers or accounts SHOULD list each
-    of them and mark the ones in effect with `active`.
+    Agents that hold several accounts or credentials SHOULD list each of them and
+    mark the ones in use with `active`.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -2026,6 +2122,17 @@ class CommandsSkillCapabilities(BaseModel):
     """
 
 
+class SessionRewindCapabilities(BaseModel):
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+
 class LoginAuthRequest(BaseModel):
     method_id: Annotated[str, Field(alias="methodId")]
     """
@@ -2111,6 +2218,17 @@ class LogoutAuthRequest(BaseModel):
 
 
 class AuthStatusRequest(BaseModel):
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+
+class QuotaStatusRequest(BaseModel):
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
     The _meta property is reserved by ACP to allow Clients and Agents to attach additional
@@ -2331,6 +2449,29 @@ class DeleteSessionRequest(BaseModel):
     """
 
 
+class RewindSessionRequest(BaseModel):
+    session_id: Annotated[str, Field(alias="sessionId")]
+    """
+    The ID of a session active on this connection.
+    """
+    cursor_id: Annotated[str, Field(alias="cursorId")]
+    """
+    The ID of the cursor at the desired position.
+
+    Clients MUST use a cursor that the Agent announced for this session
+    and that currently advertises `capabilities.rewind`. The Agent MUST
+    reject any other cursor with `-32602` (Invalid params).
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+
 class ArchiveSessionRequest(BaseModel):
     session_id: Annotated[str, Field(alias="sessionId")]
     """
@@ -2379,22 +2520,23 @@ class SessionStatusRequest(BaseModel):
 class SessionOptionsRequest(BaseModel):
     cwd: str
     """
-    The working directory to resolve options for. Must be an absolute path.
+    The working directory the session would use. Must be an absolute path.
     """
     additional_directories: Annotated[Optional[List[str]], Field(alias="additionalDirectories")] = []
     """
-    Additional workspace roots to resolve options for. Each path MUST be absolute.
+    Additional workspace roots the session would use alongside `cwd`.
 
-    Optional. Omitted and `null` are equivalent to an empty list.
+    If a Client includes `additionalDirectories`, it MUST send an array of absolute
+    paths. Omit the field or send `[]` to use `cwd` as the only workspace root.
     """
     session_id: Annotated[Optional[str], Field(alias="sessionId")] = None
     """
-    The session to resolve options for.
+    An existing session to get options for.
 
     Optional. Omitted and `null` are equivalent and mean a new session. When present,
     the Agent returns what `session/resume` with the same `cwd` and
-    `additionalDirectories` would return, with the same `cwd` rules. A session the
-    Agent does not know gets `-32002`.
+    `additionalDirectories` would return, with the same `cwd` rules. If the session
+    does not exist, the Agent MUST respond with `-32002`.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -2414,16 +2556,15 @@ class SessionOptionsRequest(BaseModel):
 class SetSessionTitleRequest(BaseModel):
     session_id: Annotated[str, Field(alias="sessionId")]
     """
-    The ID of the session to retitle.
+    The ID of the session to rename.
     """
     title: str
     """
-    The new plain-text title for the session.
+    The new title for the session, in plain text.
 
-    Required and non-null. Omission and explicit `null` are both invalid. The Agent MAY
-    normalize the title before storing it, for example by trimming whitespace or
-    truncating it. The Agent rejects a title that fails its validation, including one
-    that is empty after normalization, with `-32602`.
+    Required and non-null. The Agent MAY normalize the title before storing it, for
+    example by trimming whitespace or truncating it. A title the Agent doesn't accept,
+    including one that is empty after normalization, gets `-32602`.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -3743,14 +3884,11 @@ class SessionSystemPromptModeCapabilities(BaseModel):
 class AgentAuthCapabilities(BaseModel):
     status: Optional[AuthStatusCapabilities] = None
     """
-    **UNSTABLE**
-
-    This capability is not part of the spec yet, and may be removed or changed at any point.
-
     Whether the Agent supports the `auth/status` method.
 
     Optional. Omitted and `null` are equivalent and mean the Agent does not advertise support.
-    Supplying `{}` means the Agent supports the `auth/status` method.
+    Supplying `{}` means the Agent supports the `auth/status` method and can send
+    `auth/status_update` notifications.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -3836,18 +3974,18 @@ class ProviderInfo(BaseModel):
 class AuthStatusResponse(BaseModel):
     state: Union[Literal["authenticated"], Literal["unauthenticated"], Literal["not_required"], Literal["unknown"], str]
     """
-    Whether the Agent can start sessions without the user signing in first.
+    Whether the Agent can start a session without the user signing in first.
 
-    Clients use this field to decide whether sign-in is needed. Clients MUST treat
-    values they do not recognize as `unknown`.
+    Clients use this field to decide whether to offer sign-in. Clients MUST treat
+    a value they do not recognize as `unknown`.
     """
     accounts: Optional[List[AuthAccount]] = None
     """
-    The accounts the Agent has configured, for display.
+    The accounts and credentials the Agent has configured, for display only.
 
     Optional. Omitted and empty are equivalent and mean no accounts are reported.
-    Agents that hold credentials for several providers or accounts SHOULD list each
-    of them and mark the ones in effect with `active`.
+    Agents that hold several accounts or credentials SHOULD list each of them and
+    mark the ones in use with `active`.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -3864,6 +4002,93 @@ class AuthStatusResponse(BaseModel):
         return skip_invalid_items(v, handler, info)
 
     @field_validator("accounts", mode="wrap")
+    @classmethod
+    def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return use_default_on_error(v, handler, info)
+
+
+class QuotaMeter(BaseModel):
+    meter_id: Annotated[str, Field(alias="meterId")]
+    """
+    Identifies the meter. Unique within its pool.
+
+    The Agent chooses the value and keeps it stable, as it does for the pool
+    identifier. Clients do not interpret it.
+    """
+    label: Optional[str] = None
+    """
+    Human-readable name for the meter, suitable for display on its own as plain text,
+    for example `5-hour limit`.
+
+    Optional. Omitted and `null` are equivalent and mean no label is reported.
+    """
+    used_percent: Annotated[Optional[float], Field(alias="usedPercent")] = None
+    """
+    Percentage of the limit that is used, from 0 to 100. The value can be above 100
+    when the provider reports usage over the limit.
+
+    Optional. Omitted and `null` are equivalent and mean no percentage is reported.
+    """
+    used: Optional[float] = None
+    """
+    Amount used in the current window or period, in `unit`.
+
+    Optional. Omitted and `null` are equivalent and mean no used amount is reported.
+    """
+    limit: Optional[float] = None
+    """
+    Size of the limit, in `unit`.
+
+    Optional. Omitted and `null` are equivalent and mean no limit is reported.
+    Neither means that the meter is unlimited.
+    """
+    remaining: Optional[float] = None
+    """
+    Amount left, in `unit`, for example a balance.
+
+    Optional. Omitted and `null` are equivalent and mean no remaining amount is reported.
+    """
+    unit: Optional[str] = None
+    """
+    Unit of `used`, `limit`, and `remaining`: an ISO 4217 currency code (three uppercase
+    letters, such as `USD`), or another unit in lowercase, such as `requests`, `tokens`,
+    or `credits`. A currency amount is in the currency's main unit, for example `12.5`
+    with `USD`.
+
+    Optional. Omitted and `null` are equivalent and mean the provider did not report a
+    unit. Agents MUST NOT guess a unit that the provider did not report.
+    """
+    window: Optional[str] = None
+    """
+    Length of the window or period as an ISO 8601 duration, such as `PT5H`, `P7D`, or
+    `P1M`. Agents SHOULD send it whenever the provider reports the length.
+
+    Optional. Omitted and `null` are equivalent and mean no length is reported.
+    """
+    resets_at: Annotated[Optional[AwareDatetime], Field(alias="resetsAt")] = None
+    """
+    RFC 3339 timestamp of when the window or period resets.
+
+    Optional. Omitted and `null` are equivalent and mean no reset time is reported.
+    """
+    status: Optional[Union[Literal["ok"], Literal["warning"], Literal["exceeded"], str]] = None
+    """
+    How close the meter is to its limit, as judged by the Agent or its provider.
+
+    Optional. Omitted and `null` are equivalent and mean no status is reported.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+    @field_validator(
+        "label", "limit", "remaining", "resets_at", "status", "unit", "used", "used_percent", "window", mode="wrap"
+    )
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
@@ -4211,16 +4436,20 @@ class SessionInfoUpdate(SessionInfoUpdateBase):
     session_update: Annotated[Literal["session_info_update"], Field(alias="sessionUpdate")] = "session_info_update"
 
 
-class UsageUpdate(UsageUpdateBase):
-    session_update: Annotated[Literal["usage_update"], Field(alias="sessionUpdate")] = "usage_update"
-
-
 class SessionNotice(Notice):
     session_update: Annotated[Literal["notice"], Field(alias="sessionUpdate")] = "notice"
 
 
 class SessionReplayComplete(ReplayComplete):
     session_update: Annotated[Literal["replay_complete"], Field(alias="sessionUpdate")] = "replay_complete"
+
+
+class SessionRewoundUpdate(SessionRewound):
+    session_update: Annotated[Literal["session_rewound"], Field(alias="sessionUpdate")] = "session_rewound"
+
+
+class TokenUsageUpdate(TokenUsage):
+    session_update: Annotated[Literal["token_usage"], Field(alias="sessionUpdate")] = "token_usage"
 
 
 class TerminalCapabilities(BaseModel):
@@ -4373,13 +4602,17 @@ class PlanItems(BaseModel):
         return skip_invalid_items(v, handler, info)
 
 
-class CursorCapabilities(BaseModel):
-    fork: Optional[CursorForkCapabilities] = None
+class ModelUsage(BaseModel):
+    model: str
     """
-    Permits the Client to fork the session at this cursor with `session/fork`.
+    The model that processed these tokens.
 
-    Omitted and `null` are equivalent and mean unsupported. An object (including `{}`)
-    means supported.
+    Agents SHOULD send the identifier used for the calls, such as the provider's model
+    ID. A display name or an alias is not that identifier.
+    """
+    usage: Usage
+    """
+    This model's part of the total.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -4390,7 +4623,33 @@ class CursorCapabilities(BaseModel):
     See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
     """
 
-    @field_validator("fork", mode="wrap")
+
+class CursorCapabilities(BaseModel):
+    fork: Optional[CursorForkCapabilities] = None
+    """
+    Permits the Client to fork the session at this cursor with `session/fork`.
+
+    Omitted and `null` are equivalent and mean unsupported. An object (including `{}`)
+    means supported.
+    """
+    rewind: Optional[CursorRewindCapabilities] = None
+    """
+    The Agent accepts this cursor for `session/rewind`.
+
+    Optional. An object, including `{}`, advertises support. Omitting
+    `rewind` or setting it to `null` means the Client cannot request a
+    rewind at this cursor.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+    @field_validator("fork", "rewind", mode="wrap")
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
@@ -4862,6 +5121,68 @@ class ListProvidersResponse(BaseModel):
     """
 
 
+class QuotaPool(BaseModel):
+    pool_id: Annotated[str, Field(alias="poolId")]
+    """
+    Identifies the pool. Unique within the snapshot.
+
+    The Agent chooses the value and SHOULD keep it the same across snapshots and
+    connections. Clients do not interpret it.
+    """
+    label: Optional[str] = None
+    """
+    Human-readable name for the pool, suitable for display on its own as plain text,
+    for example `Plan usage`.
+
+    Optional. Omitted and `null` are equivalent and mean no label is reported.
+    """
+    description: Optional[str] = None
+    """
+    Short plain-text description shown with the label, for example the reason the pool
+    is unavailable.
+
+    Optional. Omitted and `null` are equivalent and mean no description is reported.
+    """
+    url: Optional[AnyUrl] = None
+    """
+    Absolute URL of a page where the user can see the pool's usage or manage its limits,
+    for example the provider's usage settings.
+
+    Optional. Omitted and `null` are equivalent and mean no page is reported.
+    """
+    state: Optional[Union[Literal["available"], Literal["exhausted"], Literal["unavailable"], str]] = None
+    """
+    Whether the pool can be used now.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent does not know.
+    Clients MUST treat values they do not recognize as `unavailable`.
+    """
+    meters: List[QuotaMeter]
+    """
+    The measurements of this pool, in display order.
+
+    Required. The list can be empty, for example for a pool that is not enabled.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+    @field_validator("meters", mode="wrap")
+    @classmethod
+    def skip_invalid_items_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return skip_invalid_items(v, handler, info)
+
+    @field_validator("description", "label", "state", "url", mode="wrap")
+    @classmethod
+    def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return use_default_on_error(v, handler, info)
+
+
 class SessionConfigSelect(BaseModel):
     current_value: Annotated[str, Field(alias="currentValue")]
     """
@@ -4938,18 +5259,6 @@ class ErrorStopReason(BaseModel):
 
 
 class IdleStateUpdate(IdleStateUpdateModel):
-    usage: Optional[Usage] = None
-    """
-    **UNSTABLE**
-
-    This capability is not part of the spec yet, and may be removed or changed at any point.
-
-    Token usage for completed foreground work.
-
-    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting token
-    usage for this state update. A repeated or resume snapshot that carries it MUST NOT
-    be counted as additional usage.
-    """
     background: Optional[
         List[Union[TerminalBackgroundWork, ToolCallBackgroundWork, SubagentBackgroundWork, OtherBackgroundWork]]
     ] = None
@@ -4987,7 +5296,7 @@ class IdleStateUpdate(IdleStateUpdateModel):
     Agents SHOULD include it.
     """
 
-    @field_validator("background", "error", "stop_reason", "usage", mode="wrap")
+    @field_validator("background", "error", "stop_reason", mode="wrap")
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
@@ -5211,6 +5520,126 @@ class AvailableCommandsUpdateBase(BaseModel):
     @classmethod
     def skip_invalid_items_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return skip_invalid_items(v, handler, info)
+
+
+class CumulativeUsage(BaseModel):
+    total_tokens: Annotated[int, Field(alias="totalTokens", ge=0)]
+    """
+    All tokens processed: input plus output.
+
+    Required and non-null. An Agent that sends both `inputTokens` and `outputTokens`
+    MUST send a `totalTokens` equal to their sum.
+    """
+    input_tokens: Annotated[Optional[int], Field(alias="inputTokens", ge=0)] = None
+    """
+    All input tokens, including cached input. Part of `totalTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    Agents SHOULD send it when they know it.
+    """
+    output_tokens: Annotated[Optional[int], Field(alias="outputTokens", ge=0)] = None
+    """
+    All generated tokens, including reasoning. Part of `totalTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    Agents SHOULD send it when they know it.
+    """
+    thought_tokens: Annotated[Optional[int], Field(alias="thoughtTokens", ge=0)] = None
+    """
+    Output tokens spent on thoughts or reasoning. Part of `outputTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    """
+    cached_read_tokens: Annotated[Optional[int], Field(alias="cachedReadTokens", ge=0)] = None
+    """
+    Input tokens read from the prompt cache. Part of `inputTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    """
+    cached_write_tokens: Annotated[Optional[int], Field(alias="cachedWriteTokens", ge=0)] = None
+    """
+    Input tokens written to the prompt cache. Part of `inputTokens`.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+    models: Optional[List[ModelUsage]] = None
+    """
+    The total, split by model.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent is not reporting the
+    split. Each model has one entry, and Agents MUST NOT count the same tokens in more
+    than one entry. The entries add up to the total, or to less when the Agent does not
+    know which model used some of the tokens.
+    """
+
+    @field_validator(
+        "cached_read_tokens",
+        "cached_write_tokens",
+        "input_tokens",
+        "models",
+        "output_tokens",
+        "thought_tokens",
+        mode="wrap",
+    )
+    @classmethod
+    def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return use_default_on_error(v, handler, info)
+
+
+class UsageUpdateBase(BaseModel):
+    used: Annotated[Optional[int], Field(ge=0)] = None
+    """
+    Tokens currently in context.
+
+    Omitted leaves the last reported value unchanged. `null` clears it. A value replaces it.
+    """
+    size: Annotated[Optional[int], Field(ge=0)] = None
+    """
+    Total context window size in tokens.
+
+    Omitted leaves the last reported size unchanged. `null` clears it. A value replaces it.
+    """
+    cost: Optional[Cost] = None
+    """
+    Cumulative session cost.
+
+    Omitted leaves the last reported cost unchanged. `null` clears it. A value replaces it.
+    """
+    cumulative_usage: Annotated[Optional[CumulativeUsage], Field(alias="cumulativeUsage")] = None
+    """
+    **UNSTABLE**
+
+    This capability is not part of the spec yet, and may be removed or changed at any point.
+
+    Running total of tokens for the session and its subagents.
+
+    Omitted leaves the last reported total unchanged. `null` clears it. A value replaces it
+    as a whole.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted leaves the stored metadata unchanged. `null`
+    clears it. An object patches the stored metadata by top-level key: keys it omits are
+    unchanged, a key set to `null` is removed, and any other value replaces that key's
+    stored value without merging nested objects. Beyond this patch rule, implementations
+    MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
+    """
+
+    @field_validator("cost", "cumulative_usage", mode="wrap")
+    @classmethod
+    def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return use_default_on_error(v, handler, info)
 
 
 class CompactionUpdate(BaseModel):
@@ -5462,6 +5891,28 @@ class SessionMessageChunk(BaseModel):
     """
 
 
+class QuotaStatusUpdateNotification(BaseModel):
+    pools: List[QuotaPool]
+    """
+    Every quota pool the Agent knows about, in display order.
+
+    Required. An empty list means the Agent has no quota data for the accounts it uses.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+    @field_validator("pools", mode="wrap")
+    @classmethod
+    def skip_invalid_items_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return skip_invalid_items(v, handler, info)
+
+
 class ClientSessionCapabilities(BaseModel):
     prompt_suggestions: Annotated[Optional[PromptSuggestionsCapabilities], Field(alias="promptSuggestions")] = None
     """
@@ -5478,6 +5929,14 @@ class ClientSessionCapabilities(BaseModel):
     Optional. Omitted and `null` are equivalent and mean the Client does not advertise support
     for any of them. This object only groups capabilities. Supplying `{}` advertises nothing.
     """
+    rewind: Optional[SessionRewindCapabilities] = None
+    """
+    The Client handles `session_rewound` updates, including rewinds the
+    Agent initiates.
+
+    Optional. An object, including `{}`, advertises support. Omitting
+    `rewind` or setting it to `null` means unsupported.
+    """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
     The _meta property is reserved by ACP to allow Clients and Agents to attach additional
@@ -5487,7 +5946,7 @@ class ClientSessionCapabilities(BaseModel):
     See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
     """
 
-    @field_validator("commands", "prompt_suggestions", mode="wrap")
+    @field_validator("commands", "prompt_suggestions", "rewind", mode="wrap")
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
@@ -5550,11 +6009,15 @@ class ForkSessionRequest(BaseModel):
     The session cursor to fork at. The new session's history is the source
     session's history before the cursor.
 
-    Optional. Omitted and `null` are equivalent and fork the whole session.
+    Optional. Omitted and `null` are equivalent. Without it, the Agent chooses
+    the position to fork at. The Agent MUST NOT reject the request only
+    because it has no `cursorId`, and SHOULD fork at the latest position it
+    can. Clients SHOULD send it when they hold a cursor that advertises
+    `capabilities.fork` for the position they want.
+
     Clients MUST only send the ID of a cursor that the Agent announced on the
     source session and that currently advertises `capabilities.fork`. The Agent
-    rejects any other ID with `-32602`. It does not fall back to forking the
-    whole session.
+    rejects any other ID with `-32602`.
     """
     cwd: str
     """
@@ -5590,23 +6053,23 @@ class ForkSessionRequest(BaseModel):
         Field(alias="configOptions", validate_default=True),
     ] = []
     """
-    **UNSTABLE**
+    Initial values for the forked session's configuration options.
 
-    This capability is not part of the spec yet, and may be removed or changed at any point.
+    Clients MUST NOT send `configOptions` unless the Agent advertises `session.options`.
+    When they include the field, they MUST send an array. Omit it or send `[]` to use
+    the configuration the fork would otherwise start with.
 
-    Initial values for the forked session's config options.
+    The Agent applies the entries in order to the fork's starting configuration, as if
+    the Client had called `session/set_config_option` once per entry after setup.
 
-    Optional. Omitted and `null` are equivalent to an empty list. Clients MUST only send
-    this when the Agent advertises `session.options`.
+    The Agent MUST reject the request with `-32602` (Invalid params) if an entry does not
+    match the schema or two entries have the same `configId`. It MUST ignore an entry if
+    the `configId` is unknown, the `type` does not match the option, or the option does
+    not accept the value at that point.
 
-    The Agent applies the entries in list order on top of the configuration the fork
-    starts with, as if the Client had called `session/set_config_option` for each entry
-    after the session was set up. Malformed entries and duplicate `configId` values fail
-    the request with `-32602`. The Agent MUST ignore an entry whose `configId` is unknown,
-    whose `type` does not match the option, or whose value is not allowed when it is
-    applied. The `configOptions` in the response contain the values the session actually
-    has. The Agent SHOULD NOT send `config_option_update` notifications for these entries,
-    and SHOULD NOT send other `session/update` notifications caused by applying them
+    The Agent MUST return the values the session actually has in `configOptions` in the
+    response. It SHOULD NOT send `config_option_update` notifications for these entries.
+    It SHOULD NOT send other `session/update` notifications caused by these entries
     before it responds.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
@@ -5689,26 +6152,25 @@ class ResumeSessionRequest(BaseModel):
         Field(alias="configOptions", validate_default=True),
     ] = []
     """
-    **UNSTABLE**
+    Initial values for the resumed session's configuration options.
 
-    This capability is not part of the spec yet, and may be removed or changed at any point.
+    Clients MUST NOT send `configOptions` unless the Agent advertises `session.options`.
+    When they include the field, they MUST send an array. Omit it or send `[]` to use
+    the session's restored values.
 
-    Initial values for the session's config options.
+    The Agent applies the entries in order, as if the Client had called
+    `session/set_config_option` once per entry after setup. It applies the entries
+    before it replays history for `replayFrom` and before it responds.
 
-    Optional. Omitted and `null` are equivalent to an empty list. Clients MUST only send
-    this when the Agent advertises `session.options`.
+    The Agent MUST reject the request with `-32602` (Invalid params) if an entry does not
+    match the schema or two entries have the same `configId`. It MUST ignore an entry if
+    the `configId` is unknown, the `type` does not match the option, or the option does
+    not accept the value at that point.
 
-    The Agent applies the entries in list order, as if the Client had called
-    `session/set_config_option` for each entry after the session was set up. Malformed
-    entries and duplicate `configId` values fail the request with `-32602`. The Agent MUST
-    ignore an entry whose `configId` is unknown, whose `type` does not match the option,
-    or whose value is not allowed when it is applied. The `configOptions` in the response contain the values the session actually
-    has. The Agent SHOULD NOT send `config_option_update` notifications for these entries
-    on the requesting connection. If the session is active on other connections, the
-    Agent SHOULD send `config_option_update` on those connections.
-
-    The Agent applies the entries before it replays history for `replayFrom` and before
-    it responds.
+    The Agent MUST return the values the session actually has in `configOptions` in the
+    response. It SHOULD NOT send `config_option_update` notifications for these entries on
+    the requesting connection. If the session is active on other connections, the Agent
+    SHOULD send `config_option_update` on those connections.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -6014,10 +6476,6 @@ class SessionCapabilities(BaseModel):
     """
     options: Optional[SessionOptionsCapabilities] = None
     """
-    **UNSTABLE**
-
-    This capability is not part of the spec yet, and may be removed or changed at any point.
-
     Whether the Agent supports `session/options`.
 
     Optional. Omitted or `null` both mean the Agent does not advertise support.
@@ -6026,17 +6484,13 @@ class SessionCapabilities(BaseModel):
     """
     title: Optional[SessionTitleCapabilities] = None
     """
-    **UNSTABLE**
-
-    This capability is not part of the spec yet, and may be removed or changed at any point.
-
     Whether the Agent supports `session/set_title`.
 
-    Agents report titles through `session/list` and `session_info_update` without this
-    capability. It only advertises that Clients can set titles.
-
     Optional. Omitted and `null` are equivalent and mean the Agent does not advertise support.
-    Supplying `{}` means the Agent supports setting session titles.
+    Supplying `{}` means Clients can set session titles.
+
+    Agents report titles through `session/list` and `session_info_update` whether or not
+    they advertise this capability.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -6063,6 +6517,28 @@ class SessionCapabilities(BaseModel):
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
+
+
+class QuotaStatusResponse(BaseModel):
+    pools: List[QuotaPool]
+    """
+    Every quota pool the Agent knows about, in display order.
+
+    Required. An empty list means the Agent has no quota data for the accounts it uses.
+    """
+    field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
+    """
+    The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+    metadata to their interactions. Omitted and `null` are equivalent and mean no metadata.
+    Implementations MUST NOT assign meaning to keys they do not recognize.
+
+    See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
+    """
+
+    @field_validator("pools", mode="wrap")
+    @classmethod
+    def skip_invalid_items_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
+        return skip_invalid_items(v, handler, info)
 
 
 class SelectSessionConfigOption(SessionConfigSelect):
@@ -6158,8 +6634,8 @@ class SessionOptionsResponse(BaseModel):
         Field(alias="configOptions"),
     ] = None
     """
-    The config options the session would start with, with the same rules as on
-    `NewSessionResponse`.
+    The config options the session would start with. They follow the same rules as
+    `configOptions` in the `session/new` response.
 
     Optional. Omitted or empty means no config options are advertised.
     Senders MUST use an array, not `null`.
@@ -6173,9 +6649,9 @@ class SessionOptionsResponse(BaseModel):
     Optional. Omitted or empty means no commands are advertised.
     Senders MUST use an array, not `null`.
 
-    Advisory. Agents MAY return a partial list. Clients MUST use the commands from the
-    `session/new` or `session/resume` response and later `available_commands_update`
-    notifications for the session itself.
+    The list is advisory. Agents MAY return a partial list. Clients MUST use the
+    commands from the `session/new` or `session/resume` response and later
+    `available_commands_update` notifications for the session itself.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
@@ -6294,6 +6770,10 @@ class AvailableCommandsUpdate(AvailableCommandsUpdateBase):
     session_update: Annotated[Literal["available_commands_update"], Field(alias="sessionUpdate")] = (
         "available_commands_update"
     )
+
+
+class UsageUpdate(UsageUpdateBase):
+    session_update: Annotated[Literal["usage_update"], Field(alias="sessionUpdate")] = "usage_update"
 
 
 class SessionCompactionUpdate(CompactionUpdate):
@@ -6517,22 +6997,23 @@ class NewSessionRequest(BaseModel):
         Field(alias="configOptions", validate_default=True),
     ] = []
     """
-    **UNSTABLE**
+    Initial values for the new session's configuration options.
 
-    This capability is not part of the spec yet, and may be removed or changed at any point.
+    Clients MUST NOT send `configOptions` unless the Agent advertises `session.options`.
+    When they include the field, they MUST send an array. Omit it or send `[]` to use
+    the Agent's defaults for the new session.
 
-    Initial values for the session's config options.
+    The Agent applies the entries in order, as if the Client had called
+    `session/set_config_option` once per entry after setup.
 
-    Optional. Omitted and `null` are equivalent to an empty list. Clients MUST only send
-    this when the Agent advertises `session.options`.
+    The Agent MUST reject the request with `-32602` (Invalid params) if an entry does not
+    match the schema or two entries have the same `configId`. It MUST ignore an entry if
+    the `configId` is unknown, the `type` does not match the option, or the option does
+    not accept the value at that point.
 
-    The Agent applies the entries in list order, as if the Client had called
-    `session/set_config_option` for each entry after the session was set up. Malformed
-    entries and duplicate `configId` values fail the request with `-32602`. The Agent MUST
-    ignore an entry whose `configId` is unknown, whose `type` does not match the option,
-    or whose value is not allowed when it is applied. The `configOptions` in the response contain the values the session actually
-    has. The Agent SHOULD NOT send `config_option_update` notifications for these entries,
-    and SHOULD NOT send other `session/update` notifications caused by applying them
+    The Agent MUST return the values the session actually has in `configOptions` in the
+    response. It SHOULD NOT send `config_option_update` notifications for these entries.
+    It SHOULD NOT send other `session/update` notifications caused by these entries
     before it responds.
     """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
@@ -6807,6 +7288,18 @@ class AgentCapabilities(BaseModel):
     Optional. Omitted and `null` are equivalent and mean the Agent does not advertise support.
     Supplying `{}` means the Agent supports provider configuration methods.
     """
+    quota: Optional[QuotaCapabilities] = None
+    """
+    **UNSTABLE**
+
+    This capability is not part of the spec yet, and may be removed or changed at any point.
+
+    Quota capabilities supported by the Agent.
+
+    Optional. Omitted and `null` are equivalent and mean the Agent does not advertise support.
+    Supplying `{}` means the Agent supports the `quota/status` method and can send
+    `quota/status_update` notifications.
+    """
     field_meta: Annotated[Optional[Dict[str, Any]], Field(alias="_meta")] = None
     """
     The _meta property is reserved by ACP to allow Clients and Agents to attach additional
@@ -6816,7 +7309,7 @@ class AgentCapabilities(BaseModel):
     See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
     """
 
-    @field_validator("auth", "providers", "session", mode="wrap")
+    @field_validator("auth", "providers", "quota", "session", mode="wrap")
     @classmethod
     def use_default_on_error_validator(cls, v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo) -> Any:
         return use_default_on_error(v, handler, info)
@@ -7032,6 +7525,8 @@ class UpdateSessionNotification(BaseModel):
         SessionReplayComplete,
         SessionPromptSuggestionsUpdate,
         SessionCursorUpdate,
+        SessionRewoundUpdate,
+        TokenUsageUpdate,
         SessionSubagentUpdate,
         SessionMessageUpdate,
         SessionMessageChunkUpdate,
@@ -7073,10 +7568,12 @@ class ClientRequest(BaseModel):
             DisableProviderRequest,
             LogoutAuthRequest,
             AuthStatusRequest,
+            QuotaStatusRequest,
             NewSessionRequest,
             ListSessionsRequest,
             DeleteSessionRequest,
             ForkSessionRequest,
+            RewindSessionRequest,
             ArchiveSessionRequest,
             UnarchiveSessionRequest,
             SessionStatusRequest,
@@ -7179,10 +7676,12 @@ class AgentResponseMessage(BaseModel):
         DisableProviderResponse,
         LogoutAuthResponse,
         AuthStatusResponse,
+        QuotaStatusResponse,
         NewSessionResponse,
         ListSessionsResponse,
         DeleteSessionResponse,
         ForkSessionResponse,
+        RewindSessionResponse,
         ArchiveSessionResponse,
         UnarchiveSessionResponse,
         SessionStatusResponse,
@@ -7214,7 +7713,13 @@ class AgentNotification(BaseModel):
     The notification method name.
     """
     params: Optional[
-        Union[UpdateSessionNotification, CompleteElicitationNotification, AuthStatusUpdateNotification, Any]
+        Union[
+            UpdateSessionNotification,
+            CompleteElicitationNotification,
+            AuthStatusUpdateNotification,
+            QuotaStatusUpdateNotification,
+            Any,
+        ]
     ] = None
     """
     Method-specific notification parameters.
@@ -7320,6 +7825,8 @@ SessionUpdate = (
     | SessionReplayComplete
     | SessionPromptSuggestionsUpdate
     | SessionCursorUpdate
+    | SessionRewoundUpdate
+    | TokenUsageUpdate
     | SessionSubagentUpdate
     | SessionMessageUpdate
     | SessionMessageChunkUpdate
